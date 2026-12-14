@@ -120,4 +120,29 @@ interface DeimosDao {
 
     @Query("DELETE FROM canvas_boards WHERE id = :id")
     suspend fun deleteCanvasById(id: String)
+
+    // Clear All Local Data
+    @Query("DELETE FROM notes")
+    suspend fun clearAllNotes()
+
+    @Query("DELETE FROM important_points")
+    suspend fun clearAllPoints()
+
+    @Query("DELETE FROM captures")
+    suspend fun clearAllCaptures()
+
+    @Query("DELETE FROM collections")
+    suspend fun clearAllCollections()
+
+    @Query("DELETE FROM tasks")
+    suspend fun clearAllTasks()
+
+    @Query("DELETE FROM bookmarks")
+    suspend fun clearAllBookmarks()
+
+    @Query("DELETE FROM journal_entries")
+    suspend fun clearAllJournalEntries()
+
+    @Query("DELETE FROM canvas_boards")
+    suspend fun clearAllCanvases()
 }

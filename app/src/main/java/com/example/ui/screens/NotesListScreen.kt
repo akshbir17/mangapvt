@@ -2,10 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,15 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,35 +40,28 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.CollectionEntity
 import com.example.data.NoteEntity
 import com.example.ui.components.MangaEmptyState
 import com.example.ui.components.MangaPanelCard
 import com.example.ui.components.MangaSectionHeader
-import com.example.ui.components.MangaTagChip
 import com.example.ui.theme.LocalDeimosColors
 
 @Composable
 fun MyNotesScreen(
     notes: List<NoteEntity>,
-    collections: List<CollectionEntity>,
-    initialCollectionFilter: String?,
     onOpenNote: (String) -> Unit,
-    onCreateNote: (String) -> Unit,
+    onCreateNote: () -> Unit,
     onTogglePin: (NoteEntity) -> Unit,
-    onToggleBookmark: (NoteEntity) -> Unit,
-    onArchiveNote: (NoteEntity) -> Unit
+    onDeleteNote: (String) -> Unit
 ) {
     val deimos = LocalDeimosColors.current
     var searchQuery by remember { mutableStateOf("") }
-    var selectedCollectionId by remember(initialCollectionFilter) { mutableStateOf(initialCollectionFilter) }
+    var notePendingDelete by remember { mutableStateOf<NoteEntity?>(null) }
 
-    val collectionMap = remember(collections) { collections.associateBy { it.id } }
-    val filteredNotes = remember(notes, searchQuery, selectedCollectionId) {
+    val filteredNotes = remember(notes, searchQuery) {
         val q = searchQuery.trim().lowercase()
         notes.filter { note ->
             !note.archived &&
-                (selectedCollectionId == null || note.collectionId == selectedCollectionId) &&
                 (q.isBlank() || note.title.lowercase().contains(q) || note.previewText.lowercase().contains(q) || note.tagsCsv.lowercase().contains(q))
         }
     }
@@ -86,7 +76,7 @@ fun MyNotesScreen(
         ) {
             item {
                 MangaSectionHeader(
-                    title = selectedCollectionId?.let { collectionMap[it]?.name } ?: "My Notes",
+                    title = "My Notes",
                     issueTag = "02",
                     trailing = {
                         Text(
@@ -114,42 +104,17 @@ fun MyNotesScreen(
                 )
             }
 
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MangaTagChip(
-                        label = "ALL",
-                        selected = selectedCollectionId == null,
-                        onClick = { selectedCollectionId = null }
-                    )
-                    collections.forEach { col ->
-                        MangaTagChip(
-                            label = col.name.uppercase(),
-                            selected = selectedCollectionId == col.id,
-                            onClick = {
-                                selectedCollectionId = if (selectedCollectionId == col.id) null else col.id
-                            }
-                        )
-                    }
-                }
-            }
-
             if (filteredNotes.isEmpty()) {
                 item {
                     MangaEmptyState(
-                        title = "Blank Volume",
-                        subtitle = "No notes match this filter yet. Ink a fresh page.",
+                        title = "Blank Notebook",
+                        subtitle = "No notes here yet. Ink a fresh page.",
                         actionLabel = "Create Note",
-                        onAction = { onCreateNote(selectedCollectionId ?: "col_ideas") }
+                        onAction = onCreateNote
                     )
                 }
             } else {
                 items(filteredNotes, key = { it.id }) { note ->
-                    val colName = collectionMap[note.collectionId]?.name ?: "Notes"
                     val markedCount = remember(note.blocksJson) {
                         note.blocks().count { it.importance != null }
                     }
@@ -167,16 +132,18 @@ fun MyNotesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(deimos.invertedSurface)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = colName.uppercase(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = deimos.onInvertedSurface
-                                    )
+                                if (note.pinned) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(deimos.invertedSurface)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "PINNED",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = deimos.onInvertedSurface
+                                        )
+                                    }
                                 }
                                 if (markedCount > 0) {
                                     Box(
@@ -194,7 +161,9 @@ fun MyNotesScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = { onTogglePin(note) },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("note_pin_${note.id}")
                                 ) {
                                     Icon(
                                         imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
@@ -203,29 +172,21 @@ fun MyNotesScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onToggleBookmark(note) },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = { notePendingDelete = note },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("note_delete_${note.id}")
                                 ) {
                                     Icon(
-                                        imageVector = if (note.bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                        contentDescription = "Bookmark note",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onArchiveNote(note) },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Archive,
-                                        contentDescription = "Archive note",
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete note",
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = note.title,
                             style = MaterialTheme.typography.titleLarge,
@@ -268,7 +229,7 @@ fun MyNotesScreen(
         }
 
         FloatingActionButton(
-            onClick = { onCreateNote(selectedCollectionId ?: "col_ideas") },
+            onClick = onCreateNote,
             shape = RectangleShape,
             containerColor = deimos.invertedSurface,
             contentColor = deimos.onInvertedSurface,
@@ -280,5 +241,34 @@ fun MyNotesScreen(
         ) {
             Icon(Icons.Default.Add, contentDescription = "Create new note")
         }
+    }
+
+    notePendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { notePendingDelete = null },
+            title = { Text("DELETE NOTE?", style = MaterialTheme.typography.headlineMedium) },
+            text = {
+                Text(
+                    text = "Permanently delete \"${target.title}\"? Any marked points inside this note will also be removed.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteNote(target.id)
+                        notePendingDelete = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_note_button")
+                ) {
+                    Text("DELETE")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { notePendingDelete = null }) {
+                    Text("CANCEL")
+                }
+            }
+        )
     }
 }

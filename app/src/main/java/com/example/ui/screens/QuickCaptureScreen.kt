@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +38,6 @@ import com.example.data.CaptureKind
 import com.example.data.ImportanceLevel
 import com.example.ui.components.MangaButton
 import com.example.ui.components.MangaEmptyState
-import com.example.ui.components.MangaOutlinedButton
 import com.example.ui.components.MangaPanelCard
 import com.example.ui.components.MangaSectionHeader
 import com.example.ui.components.MangaTagChip
@@ -49,11 +46,9 @@ import com.example.ui.theme.LocalDeimosColors
 @Composable
 fun QuickCaptureScreen(
     captures: List<CaptureEntity>,
-    isAiEnabled: Boolean,
     onSubmitCapture: (CaptureKind, String, ImportanceLevel) -> Unit,
     onPromoteCapture: (CaptureEntity) -> Unit,
-    onDeleteCapture: (String) -> Unit,
-    onStructureWithAi: (String) -> Unit
+    onDeleteCapture: (String) -> Unit
 ) {
     val deimos = LocalDeimosColors.current
     var selectedKind by remember { mutableStateOf(CaptureKind.THOUGHT) }
@@ -83,10 +78,7 @@ fun QuickCaptureScreen(
 
         item {
             MangaPanelCard(shadowOffset = 5.dp, withHalftone = true) {
-                Text(
-                    text = "CAPTURE MODE",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Text("CAPTURE MODE", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
@@ -94,7 +86,7 @@ fun QuickCaptureScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    CaptureKind.entries.forEach { kind ->
+                    CaptureKind.visibleKinds.forEach { kind ->
                         MangaTagChip(
                             label = kind.label.uppercase(),
                             selected = selectedKind == kind,
@@ -140,9 +132,9 @@ fun QuickCaptureScreen(
                             when (selectedKind) {
                                 CaptureKind.THOUGHT -> "Drop a fleeting thought before it vanishes..."
                                 CaptureKind.IDEA -> "Capture a raw idea or concept..."
-                                CaptureKind.TASK -> "Add an action directly to Tasks..."
                                 CaptureKind.QUOTE -> "\"Save a quote or memorable line...\""
                                 CaptureKind.IMPORTANT_POINT -> "Record a key point straight to Important Points..."
+                                CaptureKind.TASK -> "Capture a note..."
                             }
                         )
                     },
@@ -157,32 +149,19 @@ fun QuickCaptureScreen(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MangaButton(
-                        text = "Ink ${selectedKind.label}",
-                        onClick = {
-                            if (draft.isNotBlank()) {
-                                onSubmitCapture(selectedKind, draft, selectedImportance)
-                                draft = ""
-                            }
-                        },
-                        enabled = draft.isNotBlank(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_capture_submit")
-                    )
-                    if (isAiEnabled) {
-                        MangaOutlinedButton(
-                            text = "Structure",
-                            onClick = { onStructureWithAi(draft) },
-                            enabled = draft.isNotBlank(),
-                            modifier = Modifier.testTag("quick_capture_ai_structure")
-                        )
-                    }
-                }
+                MangaButton(
+                    text = "Ink ${selectedKind.label}",
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            onSubmitCapture(selectedKind, draft, selectedImportance)
+                            draft = ""
+                        }
+                    },
+                    enabled = draft.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_capture_submit")
+                )
             }
         }
 
@@ -204,7 +183,7 @@ fun QuickCaptureScreen(
             item {
                 MangaEmptyState(
                     title = "Clear Desk",
-                    subtitle = "Captured thoughts, ideas, and quotes land here until you promote them into full notes."
+                    subtitle = "Captured thoughts, ideas, and quotes land here until you promote them into notes."
                 )
             }
         } else {
@@ -259,20 +238,12 @@ fun QuickCaptureScreen(
                     )
 
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MangaTagChip(
-                            label = "PROMOTE TO NOTE →",
-                            selected = false,
-                            onClick = { onPromoteCapture(capture) },
-                            modifier = Modifier.testTag("promote_capture_${capture.id}")
-                        )
-                        if (isAiEnabled) {
-                            MangaTagChip(
-                                label = "✦ EXPAND",
-                                onClick = { onStructureWithAi(capture.content) }
-                            )
-                        }
-                    }
+                    MangaTagChip(
+                        label = "PROMOTE TO NOTE →",
+                        selected = false,
+                        onClick = { onPromoteCapture(capture) },
+                        modifier = Modifier.testTag("promote_capture_${capture.id}")
+                    )
                 }
             }
         }

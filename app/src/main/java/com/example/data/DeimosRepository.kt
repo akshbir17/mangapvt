@@ -15,12 +15,15 @@ class DeimosRepository(
     val journalEntries: Flow<List<JournalEntryEntity>> = dao.observeAllJournalEntries()
     val canvases: Flow<List<CanvasBoardEntity>> = dao.observeAllCanvases()
 
-    suspend fun ensureSeeded() {
-        DeimosStarterSeed.seedIfEmpty(dao)
-    }
-
-    suspend fun reloadSampleWorkspace() {
-        DeimosStarterSeed.forceSeedSampleData(dao)
+    suspend fun clearAllLocalData() {
+        dao.clearAllNotes()
+        dao.clearAllPoints()
+        dao.clearAllCaptures()
+        dao.clearAllCollections()
+        dao.clearAllTasks()
+        dao.clearAllBookmarks()
+        dao.clearAllJournalEntries()
+        dao.clearAllCanvases()
     }
 
     suspend fun createNote(

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,11 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
@@ -68,7 +62,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.BlockType
-import com.example.data.CollectionEntity
 import com.example.data.ImportanceLevel
 import com.example.data.NoteBlock
 import com.example.data.NoteEntity
@@ -84,20 +77,15 @@ import kotlinx.coroutines.delay
 @Composable
 fun NoteEditorScreen(
     note: NoteEntity,
-    collections: List<CollectionEntity>,
-    isAiEnabled: Boolean,
     onBack: () -> Unit,
-    onSave: (NoteEntity, String, String, String, List<NoteBlock>) -> Unit,
+    onSave: (NoteEntity, String, String, List<NoteBlock>) -> Unit,
     onTogglePin: (NoteEntity) -> Unit,
-    onToggleBookmark: (NoteEntity) -> Unit,
-    onToggleArchive: (NoteEntity) -> Unit,
-    onOpenAi: (String, String, String) -> Unit
+    onDeleteNote: (String) -> Unit
 ) {
     val deimos = LocalDeimosColors.current
     val context = LocalContext.current
 
     var title by remember(note.id) { mutableStateOf(note.title) }
-    var collectionId by remember(note.id) { mutableStateOf(note.collectionId) }
     var tagsCsv by remember(note.id) { mutableStateOf(note.tagsCsv) }
     var blocks by remember(note.id) { mutableStateOf(note.blocks()) }
     var focusedBlockId by remember(note.id) { mutableStateOf(blocks.firstOrNull()?.id) }
@@ -106,15 +94,14 @@ fun NoteEditorScreen(
 
     var showInNoteSearch by remember(note.id) { mutableStateOf(false) }
     var inNoteQuery by remember(note.id) { mutableStateOf("") }
-    var showCollectionPicker by remember { mutableStateOf(false) }
     var markingBlockId by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val wordCount = remember(blocks) { blocks.computeWordCount() }
     val grayscale = remember {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
     }
 
-    // Zero-permission Android Photo Picker (Play Policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -125,36 +112,33 @@ fun NoteEditorScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (_: Exception) {
-                // Non-persistable URI still loads cleanly for current session
+                // Current-session URI still loads cleanly
             }
-            val newBlock = NoteBlock(
+            blocks = blocks + NoteBlock(
                 type = BlockType.IMAGE,
-                text = "Attached monochrome visual",
+                text = "Attached image",
                 imageUri = uri.toString()
             )
-            blocks = blocks + newBlock
         }
     }
 
-    // Autosave debounced 600ms whenever title, collection, tags, or blocks change
     var initialized by remember(note.id) { mutableStateOf(false) }
-    LaunchedEffect(title, collectionId, tagsCsv, blocks) {
+    LaunchedEffect(title, tagsCsv, blocks) {
         if (!initialized) {
             initialized = true
             return@LaunchedEffect
         }
         saveStatus = "SAVING..."
         delay(550)
-        onSave(note, title, collectionId, tagsCsv, blocks)
+        onSave(note, title, tagsCsv, blocks)
         saveStatus = "INKED"
     }
 
     BackHandler {
-        onSave(note, title, collectionId, tagsCsv, blocks)
+        onSave(note, title, tagsCsv, blocks)
         onBack()
     }
 
-    val currentCollectionName = collections.firstOrNull { it.id == collectionId }?.name ?: "Uncategorized"
     val searchMatchCount = remember(blocks, inNoteQuery) {
         val q = inNoteQuery.trim().lowercase()
         if (q.isBlank()) 0 else blocks.count { it.text.lowercase().contains(q) }
@@ -166,7 +150,7 @@ fun NoteEditorScreen(
             .background(MaterialTheme.colorScheme.background)
             .imePadding()
     ) {
-        // 1. Editor Top Header Bar
+        // 1. Clean Top Header Bar with direct Delete button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -177,7 +161,7 @@ fun NoteEditorScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
-                        onSave(note, title, collectionId, tagsCsv, blocks)
+                        onSave(note, title, tagsCsv, blocks)
                         onBack()
                     },
                     modifier = Modifier.testTag("editor_back_button")
@@ -209,37 +193,25 @@ fun NoteEditorScreen(
                 ) {
                     Icon(Icons.Default.Search, contentDescription = "Search within note")
                 }
-                if (isAiEnabled) {
-                    IconButton(
-                        onClick = {
-                            val plainBody = blocks.joinToString("\n") { it.text }
-                            onOpenAi(title, plainBody, note.id)
-                        },
-                        modifier = Modifier.testTag("editor_ai_button")
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "Open Ink AI for this note")
-                    }
-                }
                 IconButton(onClick = { onTogglePin(note) }) {
                     Icon(
                         imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                         contentDescription = "Pin note"
                     )
                 }
-                IconButton(onClick = { onToggleBookmark(note) }) {
+                IconButton(
+                    onClick = { showDeleteConfirm = true },
+                    modifier = Modifier.testTag("editor_delete_button")
+                ) {
                     Icon(
-                        imageVector = if (note.bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        contentDescription = "Bookmark note"
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete note"
                     )
-                }
-                IconButton(onClick = { onToggleArchive(note) }) {
-                    Icon(Icons.Default.Archive, contentDescription = "Archive note")
                 }
             }
         }
         HorizontalDivider(thickness = 1.75.dp, color = deimos.inkBorder)
 
-        // Optional In-Note Search Strip
         if (showInNoteSearch) {
             Row(
                 modifier = Modifier
@@ -276,51 +248,38 @@ fun NoteEditorScreen(
             HorizontalDivider(thickness = 1.dp, color = deimos.inkBorder)
         }
 
-        // 2. Scrollable Note Document Canvas
+        // 2. Scrollable Note Body
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Note Title + Metadata Row
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MangaTagChip(
-                            label = "VOL: ${currentCollectionName.uppercase()}",
-                            selected = true,
-                            onClick = { showCollectionPicker = true },
-                            modifier = Modifier.testTag("editor_collection_chip")
-                        )
-                        BasicTextField(
-                            value = tagsCsv,
-                            onValueChange = { tagsCsv = it },
-                            textStyle = MaterialTheme.typography.labelMedium.copy(
-                                color = deimos.mutedText
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(1.dp, deimos.subtleBorder)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .testTag("editor_tags_input"),
-                            decorationBox = { inner ->
-                                if (tagsCsv.isBlank()) {
-                                    Text(
-                                        "tags: comma, separated",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = deimos.mutedText
-                                    )
-                                }
-                                inner()
+                    BasicTextField(
+                        value = tagsCsv,
+                        onValueChange = { tagsCsv = it },
+                        textStyle = MaterialTheme.typography.labelMedium.copy(
+                            color = deimos.mutedText
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, deimos.subtleBorder)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("editor_tags_input"),
+                        decorationBox = { inner ->
+                            if (tagsCsv.isBlank()) {
+                                Text(
+                                    "tags: comma, separated",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = deimos.mutedText
+                                )
                             }
-                        )
-                    }
+                            inner()
+                        }
+                    )
 
                     BasicTextField(
                         value = title,
@@ -352,7 +311,6 @@ fun NoteEditorScreen(
                 }
             }
 
-            // Note Blocks
             itemsIndexed(blocks, key = { _, block -> block.id }) { index, block ->
                 val isSearchMatch = inNoteQuery.isNotBlank() &&
                     block.text.lowercase().contains(inNoteQuery.trim().lowercase())
@@ -380,11 +338,7 @@ fun NoteEditorScreen(
                     },
                     onOpenMarkPicker = { markingBlockId = block.id },
                     onRemoveBlock = {
-                        if (blocks.size > 1) {
-                            blocks = blocks.filterNot { it.id == block.id }
-                        } else {
-                            blocks = listOf(NoteBlock())
-                        }
+                        blocks = if (blocks.size > 1) blocks.filterNot { it.id == block.id } else listOf(NoteBlock())
                     }
                 )
             }
@@ -413,19 +367,11 @@ fun NoteEditorScreen(
                             focusedBlockId = b.id
                         }
                     )
-                    MangaTagChip(
-                        label = "+ CODE",
-                        onClick = {
-                            val b = NoteBlock(type = BlockType.CODE)
-                            blocks = blocks + b
-                            focusedBlockId = b.id
-                        }
-                    )
                 }
             }
         }
 
-        // 3. Rich Block & Monochrome Formatting Toolbar
+        // 3. Formatting & Monochrome Marker Toolbar
         HorizontalDivider(thickness = 1.75.dp, color = deimos.inkBorder)
         Row(
             modifier = Modifier
@@ -456,7 +402,6 @@ fun NoteEditorScreen(
                 )
             }
 
-            // Bold & Italic inline wrappers for active block
             MangaTagChip(
                 label = "**B**",
                 onClick = {
@@ -479,8 +424,6 @@ fun NoteEditorScreen(
                     }
                 }
             )
-
-            // Attach Image via Android Photo Picker
             MangaTagChip(
                 label = "IMG",
                 onClick = {
@@ -490,8 +433,6 @@ fun NoteEditorScreen(
                 },
                 modifier = Modifier.testTag("toolbar_attach_image")
             )
-
-            // Mark current block as Important Point
             MangaTagChip(
                 label = "[!] MARK POINT",
                 selected = true,
@@ -504,43 +445,31 @@ fun NoteEditorScreen(
         }
     }
 
-    // Collection Picker Dialog
-    if (showCollectionPicker) {
+    if (showDeleteConfirm) {
         AlertDialog(
-            onDismissRequest = { showCollectionPicker = false },
-            title = { Text("ASSIGN COLLECTION", style = MaterialTheme.typography.headlineMedium) },
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("DELETE NOTE?", style = MaterialTheme.typography.headlineMedium) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    collections.forEach { col ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.5.dp, deimos.inkBorder)
-                                .background(
-                                    if (col.id == collectionId) deimos.invertedSurface
-                                    else MaterialTheme.colorScheme.surface
-                                )
-                                .clickable {
-                                    collectionId = col.id
-                                    showCollectionPicker = false
-                                }
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            val fg = if (col.id == collectionId) deimos.onInvertedSurface else MaterialTheme.colorScheme.onSurface
-                            Text(col.name, style = MaterialTheme.typography.titleMedium, color = fg)
-                            Text("VOL. ${col.glyph}", style = MaterialTheme.typography.labelSmall, color = fg)
-                        }
-                    }
-                }
+                Text(
+                    text = "Permanently delete \"${title.ifBlank { "Untitled Note" }}\"? This also removes any marked points linked to it.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
             },
             confirmButton = {
-                TextButton(onClick = { showCollectionPicker = false }) { Text("CLOSE") }
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteNote(note.id)
+                    },
+                    modifier = Modifier.testTag("editor_confirm_delete")
+                ) { Text("DELETE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("CANCEL") }
             }
         )
     }
 
-    // 5-Tier Monochrome Importance Marker Picker Dialog
     if (markingBlockId != null) {
         val currentBlock = blocks.firstOrNull { it.id == markingBlockId }
         AlertDialog(
@@ -549,7 +478,7 @@ fun NoteEditorScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Highlight this block using monochrome manga callout symbols. Marked blocks automatically sync to Important Points.",
+                        text = "Highlight this block with a monochrome manga symbol. Marked blocks sync to Important Points.",
                         style = MaterialTheme.typography.bodySmall,
                         color = deimos.mutedText
                     )
