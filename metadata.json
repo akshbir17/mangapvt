@@ -1,0 +1,6 @@
+{
+  "name": "Deimos",
+  "description": "The Monochrome Thinking Space — a black-and-white manga-inspired notes, knowledge management, sketchbook canvas, and optional AI assistant app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
